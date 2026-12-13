@@ -7,14 +7,13 @@
 #   1. gitleaks / secretlint (dotfiles-hooks check --staged)
 #   2. 5MB 超のファイル混入をブロック
 #   3. SQLite DB の commit をブロック
-#   4. vexp index の finalize (index を commit に追従。失敗しても commit は止めない)
 
 set -e
 
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
-# GUI (Tern 等) から呼ばれると PATH に dotfiles-hooks・vexp の置き場が無く、commit が止まる
+# GUI (Tern 等) から呼ばれると PATH に dotfiles-hooks の置き場が無く、commit が止まる
 PATH="$PATH:$HOME/.local/bin:$HOME/.local/share/mise/shims:$HOME/.bun/bin"
 
 # ----------------------------------------------------------------
@@ -42,31 +41,5 @@ git diff --cached --name-only --diff-filter=ACM -z | while IFS= read -r -d '' f;
       exit 1 ;;
   esac
 done || exit 1
-
-# ----------------------------------------------------------------
-# 4. vexp index の finalize
-#
-# core.hooksPath=hooks に切り替えると .git/hooks/ の vexp 生成 hook は二度と
-# 実行されない。git は hook を 1 箇所からしか読まないため。
-# vexp 側の job もこちらに置く。
-#
-# index が古いことで commit を止めない。`|| true` を外さないこと。
-# stdout だけ捨てる (stderr を消すと原因が見えなくなる)。
-# .vexp/ は gitignore 済みなので manifest の auto-stage はしない。
-# linked worktree では走らせない。worktree に manifest.json ができ、以降の vexp が
-# worktree 専用の daemon を起こして回収後も `.vexp/` を書き戻す (post-checkout と同じ判定)。
-# ----------------------------------------------------------------
-if command -v vexp > /dev/null 2>&1; then
-  _skip_index=0
-  if [ "${VEXP_WORKTREE_INDEX:-0}" != "1" ]; then
-    _top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-    if [ -n "$_top" ] && [ -f "$_top/.git" ] && grep -qE "gitdir:" "$_top/.git" 2>/dev/null; then
-      _skip_index=1
-    fi
-  fi
-  if [ "$_skip_index" = "0" ]; then
-    vexp index --finalize > /dev/null || true
-  fi
-fi
 
 exit 0
